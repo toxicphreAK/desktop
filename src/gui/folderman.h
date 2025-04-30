@@ -30,6 +30,7 @@ class TestRemoteWipe;
 class FolderManTestHelper;
 class TestFileActionsModel;
 class TestBrowserReAuthController;
+class TestMigration;
 
 namespace OCC {
 
@@ -421,6 +422,7 @@ private:
     friend class ::FolderManTestHelper;
     friend class ::TestFileActionsModel;
     friend class ::TestBrowserReAuthController;
+    friend class ::TestMigration;
 };
 
 } // namespace OCC
