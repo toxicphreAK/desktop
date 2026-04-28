@@ -10,6 +10,8 @@
 
 #include "accountstate.h"
 
+#include "sharing/share.h"
+
 namespace OCC::Gui::Sharing {
 
 class SharingModel : public QAbstractListModel
@@ -47,11 +49,14 @@ public:
     [[nodiscard]] AccountState *accountState() const;
     void setAccountState(AccountState *accountState);
 
+    Q_INVOKABLE void addRecipient(const QString &type, const QString &value);
+
 Q_SIGNALS:
     void accountStateChanged();
 
 private:
     AccountState *_accountState = nullptr;
+    QSharedPointer<OCC::Sharing::Share> _share = nullptr;
     QVariantMap _fieldValues;
 };
 
