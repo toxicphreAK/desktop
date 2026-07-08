@@ -5,19 +5,16 @@
 
 #pragma once
 
-#include <QAbstractListModel>
-#include <qqmlintegration.h>
+#include "abstractsharemodel.h"
 
-#include "share.h"
+#include <qqmlintegration.h>
 
 namespace OCC::Gui::Sharing {
 
-class PermissionModel : public QAbstractListModel
+class PermissionModel : public AbstractShareModel
 {
     Q_OBJECT
     QML_ELEMENT
-
-    Q_PROPERTY(Share *share READ share WRITE setShare NOTIFY shareChanged)
 
 public:
     enum Roles {
@@ -35,14 +32,7 @@ public:
     Qt::ItemFlags flags(const QModelIndex &index) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    [[nodiscard]] Share* share() const;
-    void setShare(Share* share);
-
-Q_SIGNALS:
-    void shareChanged();
-
-private:
-    Share *_share = nullptr;
+    void setShare(Share* share) override;
 };
 
 }
