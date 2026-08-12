@@ -31,17 +31,17 @@ Migration::BrandingType Migration::_brandingType = BrandingType::UnbrandedToUnbr
 Migration::UpgradeType Migration::_upgradeType = UpgradeType::NoChange;
 QString Migration::_discoveredLegacyConfigPath = {};
 
-QVersionNumber Migration::currentVersion() const
+QVersionNumber Migration::currentVersion()
 {
     return QVersionNumber::fromString(MIRALL_VERSION_STRING);
 }
 
-QVersionNumber Migration::previousVersion() const
+QVersionNumber Migration::previousVersion()
 {
     return QVersionNumber::fromString(ConfigFile().clientPreviousVersionString());
 }
 
-QVersionNumber Migration::configVersion() const
+QVersionNumber Migration::configVersion()
 {
     return QVersionNumber::fromString(ConfigFile().clientVersionString());
 }
@@ -54,7 +54,7 @@ void Migration::setPhase(const Phase phase)
     }
 }
 
-Migration::Phase Migration::phase() const
+Migration::Phase Migration::phase()
 {
     return _phase;
 }
@@ -64,12 +64,12 @@ void Migration::setBrandingType(const BrandingType type)
     _brandingType = type;
 }
 
-Migration::BrandingType Migration::brandingType() const
+Migration::BrandingType Migration::brandingType()
 {
     return _brandingType;
 }
 
-Migration::UpgradeType Migration::upgradeType() const
+Migration::UpgradeType Migration::upgradeType()
 {
     return _upgradeType;
 }
@@ -79,41 +79,41 @@ void Migration::setUpgradeType(const UpgradeType type)
     _upgradeType = type;
 }
 
-bool Migration::isUpgrade() const
+bool Migration::isUpgrade()
 {
     return currentVersion() > previousVersion();
 }
 
-bool Migration::isDowngrade() const
+bool Migration::isDowngrade()
 {
     return previousVersion() > currentVersion();
 }
 
-bool Migration::versionChanged() const
+bool Migration::versionChanged()
 {
     return isUpgrade() || isDowngrade();
 }
 
-bool Migration::shouldTryUnbrandedToBrandedMigration() const
+bool Migration::shouldTryUnbrandedToBrandedMigration()
 {
     return phase() == Migration::Phase::SetupFolders
         && Theme::instance()->appName() != ConfigFile::unbrandedAppName
         && !_discoveredLegacyConfigPath.isEmpty();
 }
 
-bool Migration::isUnbrandedToBrandedMigration() const
+bool Migration::isUnbrandedToBrandedMigration()
 {
     return isInProgress() && Theme::instance()->appName() != ConfigFile::unbrandedAppName;
 }
 
-bool Migration::shouldTryToMigrate() const
+bool Migration::shouldTryToMigrate()
 {
     // Migrate when the config was written by a different client version than
     // the one running now, and that difference is an actual up or downgrade.
     return configVersion() != currentVersion() && (isUpgrade() || isDowngrade());
 }
 
-bool Migration::isInProgress() const
+bool Migration::isInProgress()
 {
     const auto currentPhase = phase();
     return currentPhase != Phase::NotStarted
@@ -192,7 +192,7 @@ Migration::LegacyData Migration::legacyData()
     return legacyData;
 }
 
-QString Migration::discoveredLegacyConfigPath() const
+QString Migration::discoveredLegacyConfigPath()
 {
     return _discoveredLegacyConfigPath;
 }
