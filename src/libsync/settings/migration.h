@@ -70,7 +70,7 @@ public:
      *           |   search legacy config locations
      *           |-- no legacy config found -----------> return
      *           |
-     *           store legacy QSettings + config path
+     *           return legacy QSettings to caller, store config path
      *   |
      *   Phase::SetupFolders
      *   |
