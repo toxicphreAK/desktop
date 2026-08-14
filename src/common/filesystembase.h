@@ -37,6 +37,9 @@ OCSYNC_EXPORT Q_DECLARE_LOGGING_CATEGORY(lcFileSystem)
 namespace FileSystem {
     OCSYNC_EXPORT Q_NAMESPACE;
 
+    OCSYNC_EXPORT std::filesystem::path toFilesystemPath(const QString &path);
+    OCSYNC_EXPORT QString fromFilesystemPath(const std::filesystem::path &path);
+
     enum class FolderPermissions {
         ReadOnly,
         ReadWrite,
