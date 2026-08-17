@@ -16,31 +16,35 @@ namespace OCC {
 
 class OWNCLOUDSYNC_EXPORT Migration
 {
+    Q_GADGET
 public:
     // All state is process global; this class is a collection of static
     // helpers and is not meant to be instantiated.
     Migration() = delete;
 
-    enum Phase {
+    enum class Phase {
         NotStarted,
         SetupConfigFile,
         SetupUsers,
         SetupFolders,
         Done
     };
+    Q_ENUM(Phase)
 
-    enum BrandingType {
+    enum class BrandingType {
         UnbrandedToUnbranded,
         UnbrandedToBranded,
         LegacyToUnbranded,
         LegacyToBranded
     };
+    Q_ENUM(BrandingType)
 
-    enum UpgradeType {
+    enum class UpgradeType {
         NoChange,
         Upgrade,
         Downgrade
     };
+    Q_ENUM(UpgradeType)
 
     using LegacyData = std::unique_ptr<QSettings>;
 
