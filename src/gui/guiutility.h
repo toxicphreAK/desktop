@@ -14,6 +14,7 @@
 #include <functional>
 
 #include "common/pinstate.h"
+#include "common/vfs.h"
 
 class QLabel;
 
@@ -44,6 +45,14 @@ namespace Utility {
 
     /** Translated text for "free up local space" (and unpinning the item) */
     QString vfsFreeSpaceActionText();
+
+    /** Whether a backend is still presented to the user as experimental.
+     *
+     * CfAPI is the only one that is not. The suffix backend needs the user to
+     * run a placeholder by hand to get its contents, and openVFS has not been
+     * through the test phase yet.
+     */
+    bool isVfsModeExperimental(Vfs::Mode mode);
 
     /** Ask before enabling an experimental virtual files mode. */
     void askExperimentalVirtualFilesFeature(QWidget *receiver, const std::function<void(bool enable)> &callback);

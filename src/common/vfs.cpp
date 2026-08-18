@@ -38,6 +38,8 @@ QString Vfs::modeToString(Mode mode)
         return QStringLiteral("wincfapi");
     case XAttr:
         return QStringLiteral("xattr");
+    case OpenVFS:
+        return QStringLiteral("openvfs");
     }
     return QStringLiteral("off");
 }
@@ -153,6 +155,8 @@ static QString modeToPluginName(Vfs::Mode mode)
         return QStringLiteral("cfapi");
     if (mode == Vfs::XAttr)
         return QStringLiteral("xattr");
+    if (mode == Vfs::OpenVFS)
+        return QStringLiteral("openvfs");
     return QString();
 }
 
@@ -202,10 +206,38 @@ bool OCC::isVfsPluginAvailable(Vfs::Mode mode)
     return true;
 }
 
+static PluginFactory *vfsPluginFactory(Vfs::Mode mode);
+
+/** Whether a backend is both installed and usable here.
+ *
+ * isVfsPluginAvailable() only proves the library exists and its metadata is
+ * sound. A backend with out-of-process parts - a helper binary, a kernel
+ * module - can only answer for itself once loaded, which is what
+ * PluginFactory::checkAvailability() is for.
+ *
+ * The isVfsPluginAvailable() call looks redundant with the one inside
+ * vfsPluginFactory(), but it is what keeps the short-circuit: asking for a
+ * plugin that is simply not installed is normal here, and going through
+ * vfsPluginFactory() for it would log that as a critical.
+ */
+static bool isVfsPluginUsable(Vfs::Mode mode)
+{
+    return isVfsPluginAvailable(mode) && vfsPluginFactory(mode) != nullptr;
+}
+
 Vfs::Mode OCC::bestAvailableVfsMode()
 {
     if (isVfsPluginAvailable(Vfs::WindowsCfApi)) {
         return Vfs::WindowsCfApi;
+    }
+
+    // Ahead of the suffix backend: openVFS hydrates on open() like CfAPI does,
+    // where the suffix backend needs the user to run a placeholder by hand.
+    // Gated on being usable rather than merely installed, so a machine without
+    // FUSE falls through to suffix instead of ending up with a backend that
+    // cannot mount.
+    if (isVfsPluginUsable(Vfs::OpenVFS)) {
+        return Vfs::OpenVFS;
     }
 
     if (isVfsPluginAvailable(Vfs::WithSuffix)) {
@@ -268,7 +300,10 @@ static PluginFactory *vfsPluginFactory(Vfs::Mode mode)
     }
 
     if (!factory->checkAvailability()) {
-        qCCritical(lcPlugin) << "Plugin" << loader.fileName() << "loaded but reports it cannot be used on this system";
+        // Expected on a machine that simply lacks what the backend needs, so
+        // this is not an error - bestAvailableVfsMode() asks exactly this
+        // question of every backend on every start.
+        qCInfo(lcPlugin) << "Plugin" << loader.fileName() << "loaded but reports it cannot be used on this system";
         return nullptr;
     }
 

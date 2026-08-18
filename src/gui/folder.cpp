@@ -137,18 +137,22 @@ Folder::Folder(const FolderDefinition &definition,
         QMetaObject::invokeMethod(_engine.data(), "startSync", Qt::QueuedConnection);
     });
 
-    // Potentially upgrade suffix vfs to windows vfs
+    // Potentially upgrade suffix vfs to a backend that hydrates on open()
     Q_ASSERT(_vfs);
     if (_definition.virtualFilesMode == Vfs::WithSuffix
         && _definition.upgradeVfsMode) {
-        if (isVfsPluginAvailable(Vfs::WindowsCfApi)) {
-            if (auto winvfs = createVfsFromPlugin(Vfs::WindowsCfApi)) {
+        // Was hardcoded to WindowsCfApi. bestAvailableVfsMode() returns exactly
+        // that wherever CfAPI is available, so Windows is unaffected - and the
+        // same migration now works for any better backend, openVFS included.
+        if (const auto bestMode = bestAvailableVfsMode();
+            bestMode != Vfs::WithSuffix && bestMode != Vfs::Off) {
+            if (auto nativeVfs = createVfsFromPlugin(bestMode)) {
                 // Wipe the existing suffix files from fs and journal
                 SyncEngine::wipeVirtualFiles(path(), _journal, *_vfs);
 
-                // Then switch to winvfs mode
-                _vfs.reset(winvfs.release());
-                _definition.virtualFilesMode = Vfs::WindowsCfApi;
+                // Then switch to the better mode
+                _vfs.reset(nativeVfs.release());
+                _definition.virtualFilesMode = bestMode;
             }
         }
         saveToSettings();
@@ -1922,8 +1926,20 @@ void FolderDefinition::save(QSettings &settings, const FolderDefinition &folder)
 
     settings.setValue(QStringLiteral("virtualFilesMode"), Vfs::modeToString(folder.virtualFilesMode));
 
-    // Ensure new vfs modes won't be attempted by older clients
-    if (folder.virtualFilesMode == Vfs::WindowsCfApi) {
+    // Ensure new vfs modes won't be attempted by older clients.
+    //
+    // A client that cannot parse the mode string falls back to Off and syncs the
+    // folder in full. For openVFS the local folder is a FUSE mount point, so that
+    // is not merely a lost setting - it would download the whole account into a
+    // directory the mount is meant to own. Writing a version above what any
+    // released client accepts makes those clients skip the folder instead
+    // ("Folder ... is too new, ignoring" in FolderMan::setupFoldersHelper).
+    //
+    // Version 3 is not enough here: a client that knows CfAPI accepts 3 and still
+    // does not know "openvfs".
+    if (folder.virtualFilesMode == Vfs::OpenVFS) {
+        settings.setValue(QLatin1String(versionC), 14);
+    } else if (folder.virtualFilesMode == Vfs::WindowsCfApi) {
         settings.setValue(QLatin1String(versionC), 3);
     } else {
         settings.setValue(QLatin1String(versionC), 2);
