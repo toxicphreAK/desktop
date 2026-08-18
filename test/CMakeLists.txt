@@ -59,6 +59,7 @@ if (NOT APPLE)
 endif()
 
 nextcloud_add_test(Utility)
+nextcloud_add_test(Vfs)
 
 if (APPLE)
     add_subdirectory(macOS)

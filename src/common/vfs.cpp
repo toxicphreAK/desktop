@@ -13,6 +13,7 @@
 #include "common/filesystembase.h"
 
 #include <QDir>
+#include <QMetaEnum>
 #include <QPluginLoader>
 #include <QLoggingCategory>
 
@@ -43,13 +44,17 @@ QString Vfs::modeToString(Mode mode)
 
 Optional<Vfs::Mode> Vfs::modeFromString(const QString &str)
 {
-    // Note: Strings are used for config and must be stable
-    if (str == QLatin1String("off")) {
-        return Off;
-    } else if (str == QLatin1String("suffix")) {
-        return WithSuffix;
-    } else if (str == QLatin1String("wincfapi")) {
-        return WindowsCfApi;
+    // Defined as the inverse of modeToString() rather than as a second list of
+    // strings, so the two cannot drift apart. They did: "xattr" could be written
+    // to the config and never read back, which silently reverted the folder to
+    // Off on the next start. Adding a mode here now takes no work at all - the
+    // -Wswitch in modeToString() is the only thing that has to be satisfied.
+    const auto metaEnum = QMetaEnum::fromType<Vfs::Mode>();
+    for (auto i = 0; i < metaEnum.keyCount(); ++i) {
+        const auto mode = static_cast<Mode>(metaEnum.value(i));
+        if (str == modeToString(mode)) {
+            return mode;
+        }
     }
     return {};
 }
