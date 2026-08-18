@@ -110,6 +110,11 @@ QString Utility::vfsFreeSpaceActionText()
     return QCoreApplication::translate("utility", "Free up local space");
 }
 
+bool Utility::isVfsModeExperimental(Vfs::Mode mode)
+{
+    return mode != Vfs::WindowsCfApi;
+}
+
 void Utility::askExperimentalVirtualFilesFeature(QWidget *receiver, const std::function<void(bool enable)> &callback)
 {
 #ifdef BUILD_FILE_PROVIDER_MODULE
@@ -142,6 +147,30 @@ void Utility::askExperimentalVirtualFilesFeature(QWidget *receiver, const std::f
                 "This is a new, experimental mode. If you decide to use it, please report any "
                 "issues that come up.")
                 .arg(APPLICATION_DOTVIRTUALFILE_SUFFIX),
+            QMessageBox::NoButton, receiver);
+        acceptButton = msgBox->addButton(QCoreApplication::translate("utility", "Enable experimental placeholder mode"), QMessageBox::AcceptRole);
+        msgBox->addButton(QCoreApplication::translate("utility", "Stay safe"), QMessageBox::RejectRole);
+        break;
+    case Vfs::OpenVFS:
+        msgBox = new QMessageBox(
+            QMessageBox::Warning,
+            QCoreApplication::translate("utility", "Enable experimental feature?"),
+            QCoreApplication::translate("utility",
+                "When the \"virtual files\" mode is enabled no files will be downloaded initially. "
+                "Files still appear in your file manager with their real name and size, and their "
+                "contents are downloaded the moment something opens them."
+                "\n\n"
+                "This is done by mounting a filesystem over your sync folder. While the client is not "
+                "running, the folder will appear empty."
+                "\n\n"
+                "The virtual files mode is mutually exclusive with selective sync. "
+                "Currently unselected folders will be translated to online-only folders "
+                "and your selective sync settings will be reset."
+                "\n\n"
+                "Switching to this mode will abort any currently running synchronization."
+                "\n\n"
+                "This is a new, experimental mode. If you decide to use it, please report any "
+                "issues that come up."),
             QMessageBox::NoButton, receiver);
         acceptButton = msgBox->addButton(QCoreApplication::translate("utility", "Enable experimental placeholder mode"), QMessageBox::AcceptRole);
         msgBox->addButton(QCoreApplication::translate("utility", "Stay safe"), QMessageBox::RejectRole);
