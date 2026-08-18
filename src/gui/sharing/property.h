@@ -5,7 +5,10 @@
 
 #pragma once
 
+#include <QMetaType>
+#include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 #include <QVariant>
 
 namespace OCC::Gui::Sharing {

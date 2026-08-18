@@ -5,7 +5,11 @@
 
 #pragma once
 
+#include <QJsonDocument>
+#include <QList>
+#include <QMetaType>
 #include <QObject>
+#include <QPointer>
 
 #include <qqmlintegration.h>
 
