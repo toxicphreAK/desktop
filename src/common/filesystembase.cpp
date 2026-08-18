@@ -32,6 +32,60 @@ namespace OCC {
 
 Q_LOGGING_CATEGORY(lcFileSystem, "nextcloud.sync.filesystem", QtInfoMsg)
 
+std::filesystem::path FileSystem::toFilesystemPath(const QString &path)
+{
+#ifdef Q_OS_WIN
+    return QtPrivate::toFilesystemPath(FileSystem::longWinPath(path));
+#else
+    return QtPrivate::toFilesystemPath(path);
+#endif
+}
+
+QString FileSystem::fromFilesystemPath(const std::filesystem::path &path)
+{
+#ifdef Q_OS_WIN
+    constexpr std::wstring_view prefix = LR"(\\?\)";
+    const std::wstring nativePath = path.native();
+    auto view = std::wstring_view(nativePath);
+    if (nativePath.starts_with(prefix)) {
+        view = view.substr(prefix.size());
+    }
+    return QDir::fromNativeSeparators(QString::fromWCharArray(view.data(), view.length()));
+#elif defined(Q_OS_MACOS)
+    // based on QFile::decodeName
+    return QtPrivate::fromFilesystemPath(path).normalized(QString::NormalizationForm_C);
+#else
+    return QtPrivate::fromFilesystemPath(path);
+#endif
+}
+
+FileSystem::PathRelations FileSystem::comparePaths(const QString &lhs, const QString &rhs)
+{
+    const auto caseSensitivity = Utility::fsCasePreserving() ? Qt::CaseInsensitive : Qt::CaseSensitive;
+
+    // The trailing slash is what keeps /foo/bar2 from looking like a child of
+    // /foo/bar: "/foo/bar2/" does not start with "/foo/bar/". A path that is
+    // already a root ("/", or "C:/" on Windows) keeps the slash it has - append
+    // blindly and "/" becomes "//", which then matches nothing.
+    const auto withTrailingSlash = [](const QString &path) {
+        const auto clean = QDir::cleanPath(path);
+        return clean.endsWith(QLatin1Char('/')) ? clean : clean + QLatin1Char('/');
+    };
+    const QString left = withTrailingSlash(lhs);
+    const QString right = withTrailingSlash(rhs);
+
+    if (QString::compare(left, right, caseSensitivity) == 0) {
+        return PathRelation::IsEqual;
+    }
+    if (left.startsWith(right, caseSensitivity)) {
+        return PathRelation::IsChild;
+    }
+    if (right.startsWith(left, caseSensitivity)) {
+        return PathRelation::IsParent;
+    }
+    return PathRelation::Unrelated;
+}
+
 QString FileSystem::longWinPath(const QString &inpath)
 {
 #ifdef Q_OS_WIN

@@ -576,6 +576,14 @@ void Folder::startVfs()
         return;
     }
 
+    // Give the backend a chance to set the path up - and to say it cannot.
+    const auto prepared = prepareVfsPlugin(_vfs->mode(), path(), _accountState->account()->id());
+    if (!prepared) {
+        _syncResult.appendErrorString(prepared.error());
+        _syncResult.setStatus(SyncResult::SetupError);
+        return;
+    }
+
     const auto displayName = sidebarDisplayName();
     qCDebug(lcFolder) << "Display name for VFS folder will be:" << displayName;
     VfsSetupParams vfsParams;
@@ -589,6 +597,19 @@ void Folder::startVfs()
     vfsParams.providerName = Theme::instance()->appNameGUI();
     vfsParams.providerVersion = Theme::instance()->version();
     vfsParams.multipleAccountsRegistered = AccountManager::instance()->accounts().size() > 1;
+
+    connect(_vfs.data(), &Vfs::started, this, [this] {
+        qCInfo(lcFolder) << "VFS backend for" << path() << "is ready";
+    });
+    connect(_vfs.data(), &Vfs::error, this, [this](const QString &error) {
+        // Same treatment as a synchronous Vfs::checkAvailability() failure above.
+        // An asynchronously-mounted backend can only report this once start()
+        // has already returned.
+        qCWarning(lcFolder) << "VFS backend for" << path() << "failed:" << error;
+        _syncResult.appendErrorString(error);
+        _syncResult.setStatus(SyncResult::SetupError);
+        emit syncStateChange();
+    });
 
     connect(_vfs.data(), &Vfs::beginHydrating, this, &Folder::slotHydrationStarts);
     connect(_vfs.data(), &Vfs::doneHydrating, this, &Folder::slotHydrationDone);

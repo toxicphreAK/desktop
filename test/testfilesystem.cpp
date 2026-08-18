@@ -12,6 +12,7 @@
 #include <QTemporaryFile>
 
 #include "common/filesystembase.h"
+#include "common/utility.h"
 #include "logger.h"
 
 #include "libsync/filesystem.h"
@@ -341,6 +342,57 @@ private Q_SLOTS:
         tempQDir.mkpath("Folder 4 - short name");
 
         QVERIFY(FileSystem::removeRecursively(tempDir.path()));
+    }
+
+    void testComparePaths_data()
+    {
+        QTest::addColumn<QString>("lhs");
+        QTest::addColumn<QString>("rhs");
+        QTest::addColumn<FileSystem::PathRelations>("expected");
+
+        const auto equal = FileSystem::PathRelations{FileSystem::PathRelation::IsEqual};
+        const auto child = FileSystem::PathRelations{FileSystem::PathRelation::IsChild};
+        const auto parent = FileSystem::PathRelations{FileSystem::PathRelation::IsParent};
+        const auto unrelated = FileSystem::PathRelations{FileSystem::PathRelation::Unrelated};
+
+        QTest::newRow("identical") << u"/home/user/sync"_s << u"/home/user/sync"_s << equal;
+        QTest::newRow("identical, trailing slash on one side") << u"/home/user/sync/"_s << u"/home/user/sync"_s << equal;
+        QTest::newRow("identical, unclean") << u"/home/user/./sync"_s << u"/home/user/other/../sync"_s << equal;
+
+        QTest::newRow("direct child") << u"/home/user/sync/sub"_s << u"/home/user/sync"_s << child;
+        QTest::newRow("deep child") << u"/home/user/sync/a/b/c"_s << u"/home/user/sync"_s << child;
+        QTest::newRow("direct parent") << u"/home/user"_s << u"/home/user/sync"_s << parent;
+
+        // The whole point of the trailing-slash trick: a shared name prefix is
+        // not containment.
+        QTest::newRow("shared name prefix is not a child") << u"/home/user/sync2"_s << u"/home/user/sync"_s << unrelated;
+        QTest::newRow("shared name prefix is not a parent") << u"/home/user/sync"_s << u"/home/user/sync2"_s << unrelated;
+
+        QTest::newRow("siblings") << u"/home/user/a"_s << u"/home/user/b"_s << unrelated;
+        // QDir::cleanPath("/") is "/", so a naive `clean + '/'` yields "//" and
+        // the root stops matching anything at all.
+        QTest::newRow("root is a parent of everything") << u"/"_s << u"/home"_s << parent;
+        QTest::newRow("root compared to itself") << u"/"_s << u"/"_s << equal;
+        QTest::newRow("everything is a child of root") << u"/home/user/sync"_s << u"/"_s << child;
+    }
+
+    void testComparePaths()
+    {
+        QFETCH(QString, lhs);
+        QFETCH(QString, rhs);
+        QFETCH(FileSystem::PathRelations, expected);
+
+        QCOMPARE(FileSystem::comparePaths(lhs, rhs), expected);
+    }
+
+    void testComparePathsCaseSensitivity()
+    {
+        const auto sameModuloCase = FileSystem::comparePaths(u"/home/User/Sync"_s, u"/home/user/sync"_s);
+        if (Utility::fsCasePreserving()) {
+            QCOMPARE(sameModuloCase, FileSystem::PathRelations{FileSystem::PathRelation::IsEqual});
+        } else {
+            QCOMPARE(sameModuloCase, FileSystem::PathRelations{FileSystem::PathRelation::Unrelated});
+        }
     }
 };
 

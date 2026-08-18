@@ -79,6 +79,14 @@ Result<void, QString> Vfs::checkAvailability(const QString &path, Vfs::Mode mode
     return {};
 }
 
+std::filesystem::path VfsSetupParams::root() const
+{
+    // filesystemPath always carries a trailing slash; std::filesystem::path
+    // would read that as "the directory's empty filename" and break comparisons
+    // and appends, so drop it here.
+    return FileSystem::toFilesystemPath(QDir::cleanPath(filesystemPath));
+}
+
 void Vfs::start(const VfsSetupParams &params)
 {
     _setupParams = params;
@@ -222,12 +230,14 @@ Vfs::Mode OCC::bestAvailableVfsMode()
     return Vfs::Off;
 }
 
-std::unique_ptr<Vfs> OCC::createVfsFromPlugin(Vfs::Mode mode)
+/** Load the plugin for a mode and hand back its factory, or nullptr.
+ *
+ * QPluginLoader does not unload on destruction, so the returned factory stays
+ * valid and repeated calls reuse the already loaded library.
+ */
+static PluginFactory *vfsPluginFactory(Vfs::Mode mode)
 {
-    if (mode == Vfs::Off)
-        return std::unique_ptr<Vfs>(new VfsOff);
-
-    auto name = modeToPluginName(mode);
+    const auto name = modeToPluginName(mode);
     if (name.isEmpty()) {
         return nullptr;
     }
@@ -252,12 +262,47 @@ std::unique_ptr<Vfs> OCC::createVfsFromPlugin(Vfs::Mode mode)
         return nullptr;
     }
 
-    auto vfs = std::unique_ptr<Vfs>(qobject_cast<Vfs *>(factory->create(nullptr)));
-    if (!vfs) {
-        qCCritical(lcPlugin) << "Plugin" << loader.fileName() << "does not create a Vfs instance";
+    if (!factory->checkAvailability()) {
+        qCCritical(lcPlugin) << "Plugin" << loader.fileName() << "loaded but reports it cannot be used on this system";
         return nullptr;
     }
 
-    qCInfo(lcPlugin) << "Created VFS instance from plugin" << pluginPath;
+    return factory;
+}
+
+std::unique_ptr<Vfs> OCC::createVfsFromPlugin(Vfs::Mode mode)
+{
+    if (mode == Vfs::Off)
+        return std::unique_ptr<Vfs>(new VfsOff);
+
+    auto factory = vfsPluginFactory(mode);
+    if (!factory) {
+        return nullptr;
+    }
+
+    auto vfs = std::unique_ptr<Vfs>(qobject_cast<Vfs *>(factory->create(nullptr)));
+    if (!vfs) {
+        qCCritical(lcPlugin) << "Plugin for mode" << Vfs::modeToString(mode) << "does not create a Vfs instance";
+        return nullptr;
+    }
+
+    qCInfo(lcPlugin) << "Created VFS instance from plugin for mode" << Vfs::modeToString(mode);
     return vfs;
+}
+
+Result<void, QString> OCC::prepareVfsPlugin(Vfs::Mode mode, const QString &path, const QString &accountId)
+{
+    if (mode == Vfs::Off) {
+        return {};
+    }
+
+    auto factory = vfsPluginFactory(mode);
+    if (!factory) {
+        // Not an error here: whoever is about to use this mode has already
+        // established the plugin exists, and createVfsFromPlugin() reports it
+        // properly if it does not.
+        return {};
+    }
+
+    return factory->prepare(path, accountId);
 }
