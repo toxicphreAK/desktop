@@ -115,6 +115,11 @@ bool Utility::isVfsModeExperimental(Vfs::Mode mode)
     return mode != Vfs::WindowsCfApi;
 }
 
+QString Utility::vfsDownloadActionText()
+{
+    return QCoreApplication::translate("utility", "Download now");
+}
+
 void Utility::askExperimentalVirtualFilesFeature(QWidget *receiver, const std::function<void(bool enable)> &callback)
 {
 #ifdef BUILD_FILE_PROVIDER_MODULE

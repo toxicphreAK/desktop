@@ -46,6 +46,13 @@ namespace Utility {
     /** Translated text for "free up local space" (and unpinning the item) */
     QString vfsFreeSpaceActionText();
 
+    /** Translated text for fetching an item's contents now, without pinning it.
+     *
+     * Deliberately worded so it does not read as the durable policy that
+     * vfsPinActionText() describes.
+     */
+    QString vfsDownloadActionText();
+
     /** Whether a backend is still presented to the user as experimental.
      *
      * CfAPI is the only one that is not. The suffix backend needs the user to

@@ -1048,6 +1048,29 @@ void SocketApi::command_MAKE_ONLINE_ONLY(const QString &filesArg, SocketListener
     }
 }
 
+/* Fetch the contents now, without making that a standing policy.
+ *
+ * MAKE_AVAILABLE_LOCALLY pins the item, so the file is kept hydrated from then
+ * on. This is the one-shot: download it, and let it be freed again later like
+ * any other file. Windows offers both and they are not interchangeable.
+ */
+void SocketApi::command_DOWNLOAD(const QString &filesArg, SocketListener *)
+{
+    const QStringList files = split(filesArg);
+
+    for (const auto &file : files) {
+        auto data = FileData::get(file);
+        if (!data.folder) {
+            continue;
+        }
+
+        // Marks the record for download and clears a pin state that would
+        // contradict it, but does not pin the item - which is the whole
+        // difference from MAKE_AVAILABLE_LOCALLY.
+        data.folder->implicitlyHydrateFile(data.folderRelativePath);
+    }
+}
+
 void SocketApi::copyUrlToClipboard(const QString &link)
 {
     setClipboardText(link);
@@ -1523,14 +1546,21 @@ void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListe
         }
 
         // TODO: Should be a submenu, should use icons
-        auto makePinContextMenu = [&](bool makeAvailableLocally, bool freeSpace) {
+        auto makePinContextMenu = [&](bool makeAvailableLocally, bool freeSpace, bool download) {
             listener->sendMessage(QLatin1String("MENU_ITEM:CURRENT_PIN:d:")
                 + Utility::vfsCurrentAvailabilityText(*combined));
             if (!Theme::instance()->enforceVirtualFilesSyncFolder()) {
                 listener->sendMessage(QLatin1String("MENU_ITEM:MAKE_AVAILABLE_LOCALLY:")
                     + (makeAvailableLocally ? QLatin1String(":") : QLatin1String("d:")) + Utility::vfsPinActionText());
             }
-            
+
+            // Only worth offering when there is something not present locally.
+            // Distinct from the action above: this fetches now and leaves the
+            // item free to be released again, rather than pinning it forever.
+            if (download) {
+                listener->sendMessage(QLatin1String("MENU_ITEM:DOWNLOAD::") + Utility::vfsDownloadActionText());
+            }
+
             listener->sendMessage(QLatin1String("MENU_ITEM:MAKE_ONLINE_ONLY:")
                 + (freeSpace ? QLatin1String(":") : QLatin1String("d:"))
                 + Utility::vfsFreeSpaceActionText());
@@ -1539,15 +1569,17 @@ void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListe
         if (combined) {
             switch (*combined) {
             case VfsItemAvailability::AlwaysLocal:
-                makePinContextMenu(false, true);
+                makePinContextMenu(false, true, false);
                 break;
             case VfsItemAvailability::AllHydrated:
+                makePinContextMenu(true, true, false);
+                break;
             case VfsItemAvailability::Mixed:
-                makePinContextMenu(true, true);
+                makePinContextMenu(true, true, true);
                 break;
             case VfsItemAvailability::AllDehydrated:
             case VfsItemAvailability::OnlineOnly:
-                makePinContextMenu(true, false);
+                makePinContextMenu(true, false, true);
                 break;
             }
         }
