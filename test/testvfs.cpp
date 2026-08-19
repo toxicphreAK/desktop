@@ -10,6 +10,7 @@
 #include <QtTest>
 #include <QSet>
 
+#include "common/plugin.h"
 #include "common/vfs.h"
 
 using namespace OCC;
@@ -100,6 +101,35 @@ private Q_SLOTS:
     {
         QFETCH(QString, input);
         QVERIFY(!Vfs::modeFromString(input));
+    }
+
+    /** The openVFS plugin must be loadable by the client, not merely built.
+     *
+     * isVfsPluginAvailable() is what the client itself calls: it checks the
+     * plugin's IID, that its declared type is "vfs", that its version matches
+     * this build exactly, and then dlopens it to prove its dependencies
+     * resolve. A plugin that compiles but fails any of those is invisible at
+     * runtime and says nothing about why.
+     *
+     * Deliberately not createVfsFromPlugin(): that also runs
+     * PluginFactory::checkAvailability(), which needs /dev/fuse, fusermount3
+     * and the openvfs binary. Those are properties of the machine, not of the
+     * build, and a test that fails on a host without FUSE is a nuisance rather
+     * than a signal.
+     */
+    void testOpenVfsPluginIsLoadable()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("The openVFS backend is not built on Windows");
+#else
+        if (QFileInfo::exists(QCoreApplication::applicationDirPath() + u"/"_s
+                + pluginFileName(u"vfs"_s, u"openvfs"_s) + u".so"_s)) {
+            QVERIFY2(isVfsPluginAvailable(Vfs::OpenVFS),
+                "the openVFS plugin is present but the client will not load it - check its metadata version");
+        } else {
+            QSKIP("built without the openVFS plugin");
+        }
+#endif
     }
 };
 
