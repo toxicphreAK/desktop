@@ -684,7 +684,7 @@ void ProcessDirectoryJob::postProcessServerNew(const SyncFileItemPtr &item,
     if (item->isDirectory()) {
         // Turn new remote folders into virtual folders if the option is enabled.
         if (!localEntry.isValid() &&
-            opts._vfs->mode() == Vfs::WindowsCfApi &&
+            opts._vfs->supportsVirtualDirectories() &&
             _pinState != PinState::AlwaysLocal &&
             !FileSystem::isExcludeFile(item->_file) &&
             !item->isEncrypted()) {
@@ -1599,16 +1599,23 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
     const auto isMove = moveCheck();
     const auto isStaleVirtualDirectory = localEntry.type == ItemTypeVirtualDirectory && noServerEntry;
     const auto isE2eeMove = isMove && (base.isE2eEncrypted() || isInsideEncryptedTree());
-    const auto isCfApiVfsMode = _discoveryData->_syncOptions._vfs && _discoveryData->_syncOptions._vfs->mode() == Vfs::WindowsCfApi;
-    const bool isOnlineOnlyItem = isCfApiVfsMode && (localEntry.isDirectory || _discoveryData->_syncOptions._vfs->isDehydratedPlaceholder(_discoveryData->_localDir + path._local));
-    const auto isE2eeMoveOnlineOnlyItemWithCfApi = isE2eeMove && isOnlineOnlyItem;
+    // The item has no contents locally, so a move into an encrypted tree cannot
+    // encrypt what is not there. Asked per capability rather than per backend:
+    // a directory is only online-only where the backend materialises listings on
+    // demand, and a file only where a dehydrated placeholder sits at the real
+    // path. openVFS answers yes to the second and no to the first.
+    const auto vfs = _discoveryData->_syncOptions._vfs;
+    const bool isOnlineOnlyItem = vfs
+        && ((vfs->supportsVirtualDirectories() && localEntry.isDirectory)
+            || (vfs->keepsPlaceholderNameAndSize() && vfs->isDehydratedPlaceholder(_discoveryData->_localDir + path._local)));
+    const auto isE2eeMoveOfOnlineOnlyItem = isE2eeMove && isOnlineOnlyItem;
 
     if (isE2eeMove) {
         qCDebug(lcDisco) << "requesting permanent deletion for" << originalPath;
         _discoveryData->_permanentDeletionRequests.insert(originalPath);
     }
 
-    if (isE2eeMoveOnlineOnlyItemWithCfApi) {
+    if (isE2eeMoveOfOnlineOnlyItem) {
         item->_instruction = CSYNC_INSTRUCTION_NEW;
         item->_direction = SyncFileItem::Down;
         item->_isRestoration = true;
@@ -1616,7 +1623,7 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
     }
 
     // If it's not a move it's just a local-NEW
-    if (!isMove || (isE2eeMove && !isE2eeMoveOnlineOnlyItemWithCfApi)) {
+    if (!isMove || (isE2eeMove && !isE2eeMoveOfOnlineOnlyItem)) {
         if (base.isE2eEncrypted()) {
             // renaming the encrypted folder is done via remove + re-upload hence we need to mark the newly created folder as encrypted
             // base is a record in the SyncJournal database that contains the data about the being-renamed folder with it's old name and encryption information
@@ -1650,7 +1657,7 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
     const auto serverHasMountRootProperty = _discoveryData->_account->serverHasMountRootProperty();
     const auto isExternalStorage = base._remotePerm.hasPermission(RemotePermissions::IsMounted) && base.isDirectory();
     const auto movePerms = checkMovePermissions(base._remotePerm, originalPath, item->isDirectory());
-    if (!movePerms.sourceOk || !movePerms.destinationOk || (serverHasMountRootProperty && isExternalStorage) || isE2eeMoveOnlineOnlyItemWithCfApi) {
+    if (!movePerms.sourceOk || !movePerms.destinationOk || (serverHasMountRootProperty && isExternalStorage) || isE2eeMoveOfOnlineOnlyItem) {
         qCInfo(lcDisco) << "Move without permission to rename base file, "
                         << "source:" << movePerms.sourceOk
                         << ", target:" << movePerms.destinationOk
@@ -1668,7 +1675,7 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         // If the destination upload will work, we're fine with the source deletion.
         // If the source deletion can't work, checkPermissions will error.
         // In case of external storage mounted folders we are never allowed to move/delete them
-        if (movePerms.destinationNewOk && !isExternalStorage && !isE2eeMoveOnlineOnlyItemWithCfApi) {
+        if (movePerms.destinationNewOk && !isExternalStorage && !isE2eeMoveOfOnlineOnlyItem) {
             return;
         }
 

@@ -13,6 +13,7 @@
 #include "common/filesystembase.h"
 
 #include <QDir>
+#include <QMetaEnum>
 #include <QPluginLoader>
 #include <QLoggingCategory>
 
@@ -37,19 +38,25 @@ QString Vfs::modeToString(Mode mode)
         return QStringLiteral("wincfapi");
     case XAttr:
         return QStringLiteral("xattr");
+    case OpenVFS:
+        return QStringLiteral("openvfs");
     }
     return QStringLiteral("off");
 }
 
 Optional<Vfs::Mode> Vfs::modeFromString(const QString &str)
 {
-    // Note: Strings are used for config and must be stable
-    if (str == QLatin1String("off")) {
-        return Off;
-    } else if (str == QLatin1String("suffix")) {
-        return WithSuffix;
-    } else if (str == QLatin1String("wincfapi")) {
-        return WindowsCfApi;
+    // Defined as the inverse of modeToString() rather than as a second list of
+    // strings, so the two cannot drift apart. They did: "xattr" could be written
+    // to the config and never read back, which silently reverted the folder to
+    // Off on the next start. Adding a mode here now takes no work at all - the
+    // -Wswitch in modeToString() is the only thing that has to be satisfied.
+    const auto metaEnum = QMetaEnum::fromType<Vfs::Mode>();
+    for (auto i = 0; i < metaEnum.keyCount(); ++i) {
+        const auto mode = static_cast<Mode>(metaEnum.value(i));
+        if (str == modeToString(mode)) {
+            return mode;
+        }
     }
     return {};
 }
@@ -77,6 +84,14 @@ Result<void, QString> Vfs::checkAvailability(const QString &path, Vfs::Mode mode
     Q_UNUSED(path)
 #endif
     return {};
+}
+
+std::filesystem::path VfsSetupParams::root() const
+{
+    // filesystemPath always carries a trailing slash; std::filesystem::path
+    // would read that as "the directory's empty filename" and break comparisons
+    // and appends, so drop it here.
+    return FileSystem::toFilesystemPath(QDir::cleanPath(filesystemPath));
 }
 
 void Vfs::start(const VfsSetupParams &params)
@@ -140,6 +155,8 @@ static QString modeToPluginName(Vfs::Mode mode)
         return QStringLiteral("cfapi");
     if (mode == Vfs::XAttr)
         return QStringLiteral("xattr");
+    if (mode == Vfs::OpenVFS)
+        return QStringLiteral("openvfs");
     return QString();
 }
 
@@ -189,10 +206,38 @@ bool OCC::isVfsPluginAvailable(Vfs::Mode mode)
     return true;
 }
 
+static PluginFactory *vfsPluginFactory(Vfs::Mode mode);
+
+/** Whether a backend is both installed and usable here.
+ *
+ * isVfsPluginAvailable() only proves the library exists and its metadata is
+ * sound. A backend with out-of-process parts - a helper binary, a kernel
+ * module - can only answer for itself once loaded, which is what
+ * PluginFactory::checkAvailability() is for.
+ *
+ * The isVfsPluginAvailable() call looks redundant with the one inside
+ * vfsPluginFactory(), but it is what keeps the short-circuit: asking for a
+ * plugin that is simply not installed is normal here, and going through
+ * vfsPluginFactory() for it would log that as a critical.
+ */
+static bool isVfsPluginUsable(Vfs::Mode mode)
+{
+    return isVfsPluginAvailable(mode) && vfsPluginFactory(mode) != nullptr;
+}
+
 Vfs::Mode OCC::bestAvailableVfsMode()
 {
     if (isVfsPluginAvailable(Vfs::WindowsCfApi)) {
         return Vfs::WindowsCfApi;
+    }
+
+    // Ahead of the suffix backend: openVFS hydrates on open() like CfAPI does,
+    // where the suffix backend needs the user to run a placeholder by hand.
+    // Gated on being usable rather than merely installed, so a machine without
+    // FUSE falls through to suffix instead of ending up with a backend that
+    // cannot mount.
+    if (isVfsPluginUsable(Vfs::OpenVFS)) {
+        return Vfs::OpenVFS;
     }
 
     if (isVfsPluginAvailable(Vfs::WithSuffix)) {
@@ -222,12 +267,14 @@ Vfs::Mode OCC::bestAvailableVfsMode()
     return Vfs::Off;
 }
 
-std::unique_ptr<Vfs> OCC::createVfsFromPlugin(Vfs::Mode mode)
+/** Load the plugin for a mode and hand back its factory, or nullptr.
+ *
+ * QPluginLoader does not unload on destruction, so the returned factory stays
+ * valid and repeated calls reuse the already loaded library.
+ */
+static PluginFactory *vfsPluginFactory(Vfs::Mode mode)
 {
-    if (mode == Vfs::Off)
-        return std::unique_ptr<Vfs>(new VfsOff);
-
-    auto name = modeToPluginName(mode);
+    const auto name = modeToPluginName(mode);
     if (name.isEmpty()) {
         return nullptr;
     }
@@ -252,12 +299,50 @@ std::unique_ptr<Vfs> OCC::createVfsFromPlugin(Vfs::Mode mode)
         return nullptr;
     }
 
-    auto vfs = std::unique_ptr<Vfs>(qobject_cast<Vfs *>(factory->create(nullptr)));
-    if (!vfs) {
-        qCCritical(lcPlugin) << "Plugin" << loader.fileName() << "does not create a Vfs instance";
+    if (!factory->checkAvailability()) {
+        // Expected on a machine that simply lacks what the backend needs, so
+        // this is not an error - bestAvailableVfsMode() asks exactly this
+        // question of every backend on every start.
+        qCInfo(lcPlugin) << "Plugin" << loader.fileName() << "loaded but reports it cannot be used on this system";
         return nullptr;
     }
 
-    qCInfo(lcPlugin) << "Created VFS instance from plugin" << pluginPath;
+    return factory;
+}
+
+std::unique_ptr<Vfs> OCC::createVfsFromPlugin(Vfs::Mode mode)
+{
+    if (mode == Vfs::Off)
+        return std::unique_ptr<Vfs>(new VfsOff);
+
+    auto factory = vfsPluginFactory(mode);
+    if (!factory) {
+        return nullptr;
+    }
+
+    auto vfs = std::unique_ptr<Vfs>(qobject_cast<Vfs *>(factory->create(nullptr)));
+    if (!vfs) {
+        qCCritical(lcPlugin) << "Plugin for mode" << Vfs::modeToString(mode) << "does not create a Vfs instance";
+        return nullptr;
+    }
+
+    qCInfo(lcPlugin) << "Created VFS instance from plugin for mode" << Vfs::modeToString(mode);
     return vfs;
+}
+
+Result<void, QString> OCC::prepareVfsPlugin(Vfs::Mode mode, const QString &path, const QString &accountId)
+{
+    if (mode == Vfs::Off) {
+        return {};
+    }
+
+    auto factory = vfsPluginFactory(mode);
+    if (!factory) {
+        // Not an error here: whoever is about to use this mode has already
+        // established the plugin exists, and createVfsFromPlugin() reports it
+        // properly if it does not.
+        return {};
+    }
+
+    return factory->prepare(path, accountId);
 }

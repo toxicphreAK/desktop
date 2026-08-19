@@ -576,6 +576,14 @@ void FolderWizardRemotePath::changeStyle()
 
 // ====================================================================================
 
+namespace {
+QString virtualFilesCheckBoxText()
+{
+    return FolderWizardSelectiveSync::tr("Use virtual files instead of downloading content immediately %1")
+        .arg(Utility::isVfsModeExperimental(bestAvailableVfsMode()) ? FolderWizardSelectiveSync::tr("(experimental)") : QString());
+}
+}
+
 FolderWizardSelectiveSync::FolderWizardSelectiveSync(const AccountPtr &account)
 {
     auto *layout = new QVBoxLayout(this);
@@ -583,12 +591,12 @@ FolderWizardSelectiveSync::FolderWizardSelectiveSync(const AccountPtr &account)
     layout->addWidget(_selectiveSync);
 
     if (!Theme::instance()->disableVirtualFilesSyncFolder() && Theme::instance()->showVirtualFilesOption() && bestAvailableVfsMode() != Vfs::Off) {
-        _virtualFilesCheckBox = new QCheckBox(tr("Use virtual files instead of downloading content immediately %1").arg(bestAvailableVfsMode() == Vfs::WindowsCfApi ? QString() : tr("(experimental)")));
+        _virtualFilesCheckBox = new QCheckBox(virtualFilesCheckBoxText());
         connect(_virtualFilesCheckBox, &QCheckBox::clicked, this, &FolderWizardSelectiveSync::virtualFilesCheckboxClicked);
         connect(_virtualFilesCheckBox, &QCheckBox::checkStateChanged, this, [this](int state) {
             _selectiveSync->setEnabled(state == Qt::Unchecked);
         });
-        _virtualFilesCheckBox->setChecked(bestAvailableVfsMode() == Vfs::WindowsCfApi);
+        _virtualFilesCheckBox->setChecked(!Utility::isVfsModeExperimental(bestAvailableVfsMode()));
         layout->addWidget(_virtualFilesCheckBox);
     }
 }
@@ -618,9 +626,9 @@ void FolderWizardSelectiveSync::initializePage()
             _virtualFilesCheckBox->setEnabled(false);
             _virtualFilesCheckBox->setText(tr("Virtual files are not supported for Windows partition roots as local folder. Please choose a valid subfolder under drive letter."));
         } else {
-            _virtualFilesCheckBox->setChecked(bestAvailableVfsMode() == Vfs::WindowsCfApi);
+            _virtualFilesCheckBox->setChecked(!Utility::isVfsModeExperimental(bestAvailableVfsMode()));
             _virtualFilesCheckBox->setEnabled(true);
-            _virtualFilesCheckBox->setText(tr("Use virtual files instead of downloading content immediately %1").arg(bestAvailableVfsMode() == Vfs::WindowsCfApi ? QString() : tr("(experimental)")));
+            _virtualFilesCheckBox->setText(virtualFilesCheckBoxText());
 
             if (Theme::instance()->enforceVirtualFilesSyncFolder()) {
                 _virtualFilesCheckBox->setChecked(true);
@@ -636,7 +644,7 @@ void FolderWizardSelectiveSync::initializePage()
 bool FolderWizardSelectiveSync::validatePage()
 {
     const auto mode = bestAvailableVfsMode();
-    const bool useVirtualFiles = (mode == Vfs::WindowsCfApi) && (_virtualFilesCheckBox && _virtualFilesCheckBox->isChecked());
+    const bool useVirtualFiles = (mode != Vfs::Off) && (_virtualFilesCheckBox && _virtualFilesCheckBox->isChecked());
     if (useVirtualFiles) {
         const auto availability = Vfs::checkAvailability(wizard()->field(QStringLiteral("sourceFolder")).toString(), mode);
         if (!availability) {

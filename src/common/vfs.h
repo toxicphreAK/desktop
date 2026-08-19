@@ -10,6 +10,7 @@
 #include "syncfilestatus.h"
 #include "pinstate.h"
 
+#include "common/filesystembase.h"
 #include "common/remoteinfo.h"
 
 #include <QObject>
@@ -55,6 +56,12 @@ struct OCSYNC_EXPORT VfsSetupParams
      */
     QString filesystemPath;
 
+    /** filesystemPath as a std::filesystem::path, without the trailing slash.
+     *
+     * For backends that hand the local root to a non-Qt API.
+     */
+    [[nodiscard]] std::filesystem::path root() const;
+
     // Folder display name in Windows Explorer
     QString displayName;
 
@@ -87,6 +94,13 @@ struct OCSYNC_EXPORT VfsSetupParams
      *  a different presentaton to identify the accounts
      */
     bool multipleAccountsRegistered = false;
+
+    /** Path of the socket a filesystem-based backend calls back on.
+     *
+     * Set by whoever starts the Vfs instance. Empty for backends that do not
+     * need an out-of-process channel.
+     */
+    QString socketPath;
 };
 
 /** Interface describing how to deal with virtual/placeholder files.
@@ -116,6 +130,7 @@ public:
         WithSuffix,
         WindowsCfApi,
         XAttr,
+        OpenVFS,
     };
     Q_ENUM(Mode)
     enum class ConvertToPlaceholderResult {
@@ -187,6 +202,53 @@ public:
      * context menu actions redundant.
      */
     [[nodiscard]] virtual bool socketApiPinStateActionsShown() const = 0;
+
+
+    /* Capabilities.
+     *
+     * The sync engine has to behave differently depending on what a backend can
+     * do. It used to ask "is this the Windows CfAPI backend?" in eight places,
+     * which meant every other backend silently inherited the suffix backend's
+     * behaviour whether or not that was right for it.
+     *
+     * These say what is actually being asked. The defaults describe the least
+     * capable backend, so a new one behaves conservatively until it says
+     * otherwise.
+     */
+
+    /** Whether a dehydrated item keeps the real file's name and apparent size.
+     *
+     * True where the placeholder *is* the file at the user's path and stat()
+     * reports its real size - CfAPI, and openVFS via its FUSE layer. False for
+     * the suffix backend, where a dehydrated item is a small separate file
+     * under a different name, so neither its name nor its size can be compared
+     * against the server's.
+     */
+    [[nodiscard]] virtual bool keepsPlaceholderNameAndSize() const { return false; }
+
+    /** Whether the backend can present a directory whose contents are only
+     *  materialised when something looks inside it.
+     *
+     * A backend without this still syncs directories; it just creates them
+     * eagerly. Only claim it if the backend can actually serve a listing on
+     * demand - a FUSE passthrough over a real directory cannot.
+     */
+    [[nodiscard]] virtual bool supportsVirtualDirectories() const { return false; }
+
+    /** Whether createPlaceholders() is a genuine batch operation.
+     *
+     * Downloads are routed through a bulk job when this is true. A backend
+     * whose implementation just loops should leave this false: the bulk path
+     * buys nothing and is a second code path to get right.
+     */
+    [[nodiscard]] virtual bool supportsBulkPlaceholderCreation() const { return false; }
+
+    /** Whether a locally deleted item can safely be moved to the trash.
+     *
+     * A dehydrated placeholder moved to the trash is a file with no contents
+     * and no backend behind it any more, which looks restorable and is not.
+     */
+    [[nodiscard]] virtual bool supportsMoveToTrash() const { return false; }
 
     /** Return true when download of a file's data is currently ongoing.
      *
@@ -296,6 +358,25 @@ public slots:
     virtual void fileStatusChanged(const QString &systemFileName, OCC::SyncFileStatus fileStatus) = 0;
 
 signals:
+    /** Emitted once the backend is ready to serve requests.
+     *
+     * start() returns as soon as startImpl() has kicked the backend off, which
+     * for an out-of-process backend is well before it can answer anything. Such
+     * a backend emits this when it is actually up; a backend that is ready by
+     * the time startImpl() returns emits it from there.
+     */
+    void started();
+
+    /** Emitted when the backend fails, during setup or later on.
+     *
+     * startImpl() returns void and so has no way to report a failure. Anything
+     * mounted asynchronously - a FUSE filesystem, the macOS File Provider -
+     * needs this to say that it never came up.
+     *
+     * @param error A message fit to show to the user
+     */
+    void error(const QString &error);
+
     /// Emitted when a user-initiated hydration starts
     void beginHydrating();
     /// Emitted when the hydration ends
@@ -376,6 +457,16 @@ OCSYNC_EXPORT Vfs::Mode bestAvailableVfsMode();
 
 /// Create a VFS instance for the mode, returns nullptr on failure.
 OCSYNC_EXPORT std::unique_ptr<Vfs> createVfsFromPlugin(Vfs::Mode mode);
+
+/** Let the plugin for @p mode prepare @p path before a Vfs instance is started on it.
+ *
+ * This may change the system - a backend is allowed to clean up leftovers from a
+ * previous run here - so it belongs immediately before Vfs::start(), not in a
+ * predicate. Backends that need nothing do nothing.
+ *
+ * @param accountId Account::id() of the owning account, empty during account setup.
+ */
+OCSYNC_EXPORT Result<void, QString> prepareVfsPlugin(Vfs::Mode mode, const QString &path, const QString &accountId);
 
 } // namespace OCC
 

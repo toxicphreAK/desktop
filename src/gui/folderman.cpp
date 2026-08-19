@@ -16,6 +16,7 @@
 #include "filesystem.h"
 #include "lockwatcher.h"
 #include "common/asserts.h"
+#include "common/filesystembase.h"
 #include "gui/systray.h"
 #include "logger.h"
 #include <pushnotifications.h>
@@ -1515,12 +1516,10 @@ Folder *FolderMan::addFolderInternal(
 
 Folder *FolderMan::folderForPath(const QString &path)
 {
-    QString absolutePath = QDir::cleanPath(path) + QLatin1Char('/');
-
     const auto folders = this->map().values();
-    const auto it = std::find_if(folders.cbegin(), folders.cend(), [absolutePath](const auto *folder) {
-        const QString folderPath = folder->cleanPath() + QLatin1Char('/');
-        return absolutePath.startsWith(folderPath, (Utility::isWindows() || Utility::isMac()) ? Qt::CaseInsensitive : Qt::CaseSensitive);
+    const auto it = std::find_if(folders.cbegin(), folders.cend(), [&path](const auto *folder) {
+        return FileSystem::comparePaths(path, folder->cleanPath())
+            .testAnyFlags({FileSystem::PathRelation::IsEqual, FileSystem::PathRelation::IsChild});
     });
 
     return it != folders.cend() ? *it : nullptr;
@@ -2028,25 +2027,19 @@ QPair<FolderMan::PathValidityResult, QString> FolderMan::checkPathValidityForNew
     }
 
     // check if the local directory isn't used yet in another ownCloud sync
-    Qt::CaseSensitivity cs = Qt::CaseSensitive;
-    if (Utility::fsCasePreserving()) {
-        cs = Qt::CaseInsensitive;
-    }
-
-    const QString userDir = QDir::cleanPath(canonicalPath(path)) + '/';
+    const QString userDir = canonicalPath(path);
     for (auto i = _folderMap.constBegin(); i != _folderMap.constEnd(); ++i) {
         auto *f = static_cast<Folder *>(i.value());
-        QString folderDir = QDir::cleanPath(canonicalPath(f->path())) + '/';
+        const auto relation = FileSystem::comparePaths(userDir, canonicalPath(f->path()));
 
-        bool differentPaths = QString::compare(folderDir, userDir, cs) != 0;
-        if (differentPaths && folderDir.startsWith(userDir, cs)) {
+        if (relation.testFlag(FileSystem::PathRelation::IsParent)) {
             result.first = FolderMan::PathValidityResult::ErrorContainsFolder;
             result.second = tr("Please choose a different location. %1 is already being used as a sync folder.")
                                 .arg(QDir::toNativeSeparators(path));
             return result;
         }
 
-        if (differentPaths && userDir.startsWith(folderDir, cs)) {
+        if (relation.testFlag(FileSystem::PathRelation::IsChild)) {
             result.first = FolderMan::PathValidityResult::ErrorContainedInFolder;
             result.second = tr("Please choose a different location. %1 is already contained in a folder used as a sync folder.")
                                 .arg(QDir::toNativeSeparators(path));
@@ -2056,7 +2049,7 @@ QPair<FolderMan::PathValidityResult, QString> FolderMan::checkPathValidityForNew
         // if both paths are equal, the server url needs to be different
         // otherwise it would mean that a new connection from the same local folder
         // to the same account is added which is not wanted. The account must differ.
-        if (serverUrl.isValid() && !differentPaths) {
+        if (serverUrl.isValid() && relation.testFlag(FileSystem::PathRelation::IsEqual)) {
             QUrl folderUrl = f->accountState()->account()->url();
             QString user = f->accountState()->account()->credentials()->user();
             folderUrl.setUserName(user);

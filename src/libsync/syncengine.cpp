@@ -1140,7 +1140,11 @@ bool SyncEngine::shouldRestartSync() const
     }
 
     if (const auto vfs = _syncOptions._vfs; vfs && vfs->mode() != Vfs::WindowsCfApi) {
-        // Not using cfapi -- no issue there.
+        // Deliberately a backend check and not a capability: what is described
+        // above is a disagreement between Windows' change notifications and its
+        // file system APIs, not something a VFS backend can be said to support
+        // or not. Another backend hitting the same symptom would be a separate
+        // bug with its own cause, so widening this would just hide it.
         return false;
     }
 

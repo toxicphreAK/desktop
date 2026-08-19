@@ -59,6 +59,10 @@ if (NOT APPLE)
 endif()
 
 nextcloud_add_test(Utility)
+nextcloud_add_test(Vfs)
+if (NOT WIN32)
+    nextcloud_add_test(OpenVfsSocket)
+endif()
 
 if (APPLE)
     add_subdirectory(macOS)
