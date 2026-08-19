@@ -10,6 +10,7 @@
 #include "syncfilestatus.h"
 #include "pinstate.h"
 
+#include "common/filesystembase.h"
 #include "common/remoteinfo.h"
 
 #include <QObject>
@@ -55,6 +56,12 @@ struct OCSYNC_EXPORT VfsSetupParams
      */
     QString filesystemPath;
 
+    /** filesystemPath as a std::filesystem::path, without the trailing slash.
+     *
+     * For backends that hand the local root to a non-Qt API.
+     */
+    [[nodiscard]] std::filesystem::path root() const;
+
     // Folder display name in Windows Explorer
     QString displayName;
 
@@ -87,6 +94,13 @@ struct OCSYNC_EXPORT VfsSetupParams
      *  a different presentaton to identify the accounts
      */
     bool multipleAccountsRegistered = false;
+
+    /** Path of the socket a filesystem-based backend calls back on.
+     *
+     * Set by whoever starts the Vfs instance. Empty for backends that do not
+     * need an out-of-process channel.
+     */
+    QString socketPath;
 };
 
 /** Interface describing how to deal with virtual/placeholder files.
@@ -116,6 +130,7 @@ public:
         WithSuffix,
         WindowsCfApi,
         XAttr,
+        OpenVFS,
     };
     Q_ENUM(Mode)
     enum class ConvertToPlaceholderResult {
@@ -296,6 +311,25 @@ public slots:
     virtual void fileStatusChanged(const QString &systemFileName, OCC::SyncFileStatus fileStatus) = 0;
 
 signals:
+    /** Emitted once the backend is ready to serve requests.
+     *
+     * start() returns as soon as startImpl() has kicked the backend off, which
+     * for an out-of-process backend is well before it can answer anything. Such
+     * a backend emits this when it is actually up; a backend that is ready by
+     * the time startImpl() returns emits it from there.
+     */
+    void started();
+
+    /** Emitted when the backend fails, during setup or later on.
+     *
+     * startImpl() returns void and so has no way to report a failure. Anything
+     * mounted asynchronously - a FUSE filesystem, the macOS File Provider -
+     * needs this to say that it never came up.
+     *
+     * @param error A message fit to show to the user
+     */
+    void error(const QString &error);
+
     /// Emitted when a user-initiated hydration starts
     void beginHydrating();
     /// Emitted when the hydration ends
@@ -376,6 +410,16 @@ OCSYNC_EXPORT Vfs::Mode bestAvailableVfsMode();
 
 /// Create a VFS instance for the mode, returns nullptr on failure.
 OCSYNC_EXPORT std::unique_ptr<Vfs> createVfsFromPlugin(Vfs::Mode mode);
+
+/** Let the plugin for @p mode prepare @p path before a Vfs instance is started on it.
+ *
+ * This may change the system - a backend is allowed to clean up leftovers from a
+ * previous run here - so it belongs immediately before Vfs::start(), not in a
+ * predicate. Backends that need nothing do nothing.
+ *
+ * @param accountId Account::id() of the owning account, empty during account setup.
+ */
+OCSYNC_EXPORT Result<void, QString> prepareVfsPlugin(Vfs::Mode mode, const QString &path, const QString &accountId);
 
 } // namespace OCC
 
