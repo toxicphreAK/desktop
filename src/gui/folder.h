@@ -88,8 +88,11 @@ public:
      * Version 3: introduction of new windows vfs mode in 2.6.0
      * Version 5: available in oC client 4.0.0 and 4.2.0
      * Version 13: available in oC client 5.2.0 and 5.3.1
+     * Version 14: introduction of the openVFS mode. Written only for folders
+     *             using it, so that clients which cannot parse "openvfs" skip
+     *             the folder instead of full-syncing into its mount point.
      */
-    static int maxSettingsVersion() { return 13; }
+    static int maxSettingsVersion() { return 14; }
 
     /// Ensure / as separator and trailing /.
     static QString prepareLocalPath(const QString &path);

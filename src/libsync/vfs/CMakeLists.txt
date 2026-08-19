@@ -5,7 +5,7 @@
 # that create directories for the build.
 #file(GLOB VIRTUAL_FILE_SYSTEM_PLUGINS RELATIVE ${CMAKE_CURRENT_LIST_DIR} "*")
 
-list(APPEND VIRTUAL_FILE_SYSTEM_PLUGINS "suffix" "cfapi" "xattr")
+list(APPEND VIRTUAL_FILE_SYSTEM_PLUGINS "suffix" "cfapi" "xattr" "openvfs")
 
 message("list of plugins ${VIRTUAL_FILE_SYSTEM_PLUGINS}")
 
@@ -24,7 +24,10 @@ foreach(vfsPlugin ${VIRTUAL_FILE_SYSTEM_PLUGINS})
         message("${vfsPluginPath} ${vfsPluginName}")
     add_subdirectory(${vfsPluginPath} ${vfsPluginName})
 
-    if(UNIT_TESTING AND IS_DIRECTORY "${vfsPluginPath}/test")
+    # Was UNIT_TESTING, which nothing in this project ever sets - so a plugin's
+    # test directory was silently skipped no matter what. BUILD_TESTING is the
+    # standard CMake switch and is what the rest of the build uses.
+    if(BUILD_TESTING AND IS_DIRECTORY "${vfsPluginPath}/test")
         add_subdirectory("${vfsPluginPath}/test" "${vfsPluginName}_test")
         message(STATUS "Added vfsPlugin with tests: ${vfsPluginName}")
     else()

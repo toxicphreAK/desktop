@@ -110,6 +110,16 @@ QString Utility::vfsFreeSpaceActionText()
     return QCoreApplication::translate("utility", "Free up local space");
 }
 
+bool Utility::isVfsModeExperimental(Vfs::Mode mode)
+{
+    return mode != Vfs::WindowsCfApi;
+}
+
+QString Utility::vfsDownloadActionText()
+{
+    return QCoreApplication::translate("utility", "Download now");
+}
+
 void Utility::askExperimentalVirtualFilesFeature(QWidget *receiver, const std::function<void(bool enable)> &callback)
 {
 #ifdef BUILD_FILE_PROVIDER_MODULE
@@ -146,9 +156,78 @@ void Utility::askExperimentalVirtualFilesFeature(QWidget *receiver, const std::f
         acceptButton = msgBox->addButton(QCoreApplication::translate("utility", "Enable experimental placeholder mode"), QMessageBox::AcceptRole);
         msgBox->addButton(QCoreApplication::translate("utility", "Stay safe"), QMessageBox::RejectRole);
         break;
+    case Vfs::OpenVFS:
+        msgBox = new QMessageBox(
+            QMessageBox::Warning,
+            QCoreApplication::translate("utility", "Enable experimental feature?"),
+            QCoreApplication::translate("utility",
+                "When the \"virtual files\" mode is enabled no files will be downloaded initially. "
+                "Files still appear in your file manager with their real name and size, and their "
+                "contents are downloaded the moment something opens them."
+                "\n\n"
+                "This is done by mounting a filesystem over your sync folder. While the client is not "
+                "running, the folder will appear empty."
+                "\n\n"
+                "The virtual files mode is mutually exclusive with selective sync. "
+                "Currently unselected folders will be translated to online-only folders "
+                "and your selective sync settings will be reset."
+                "\n\n"
+                "Switching to this mode will abort any currently running synchronization."
+                "\n\n"
+                "This is a new, experimental mode. If you decide to use it, please report any "
+                "issues that come up."),
+            QMessageBox::NoButton, receiver);
+        acceptButton = msgBox->addButton(QCoreApplication::translate("utility", "Enable experimental placeholder mode"), QMessageBox::AcceptRole);
+        msgBox->addButton(QCoreApplication::translate("utility", "Stay safe"), QMessageBox::RejectRole);
+        break;
     case Vfs::XAttr:
+        msgBox = new QMessageBox(
+            QMessageBox::Warning,
+            QCoreApplication::translate("utility", "Enable experimental feature?"),
+            QCoreApplication::translate("utility",
+                "When the \"virtual files\" mode is enabled no files will be downloaded initially. "
+                "Instead, a placeholder is created for each file that exists on the server, and its "
+                "contents are downloaded when a file manager that understands the placeholder opens it."
+                "\n\n"
+                "The virtual files mode is mutually exclusive with selective sync. "
+                "Currently unselected folders will be translated to online-only folders "
+                "and your selective sync settings will be reset."
+                "\n\n"
+                "Switching to this mode will abort any currently running synchronization."
+                "\n\n"
+                "This is a new, experimental mode. If you decide to use it, please report any "
+                "issues that come up."),
+            QMessageBox::NoButton, receiver);
+        acceptButton = msgBox->addButton(QCoreApplication::translate("utility", "Enable experimental placeholder mode"), QMessageBox::AcceptRole);
+        msgBox->addButton(QCoreApplication::translate("utility", "Stay safe"), QMessageBox::RejectRole);
+        break;
     case Vfs::Off:
-        Q_UNREACHABLE();
+        // Reached when no virtual files plugin could be loaded - which on Linux
+        // usually means the packages are simply not installed. Telling the user
+        // that is far more use than the previous Q_UNREACHABLE(), which in a
+        // release build is only an optimiser hint: control fell through with
+        // msgBox still null and the connect() below dereferenced it.
+        {
+            auto *unavailableBox = new QMessageBox(QMessageBox::Warning,
+                QCoreApplication::translate("utility", "Virtual files are not available"),
+                QCoreApplication::translate("utility",
+                    "No virtual files backend could be loaded, so this feature cannot be enabled.\n\n"
+                    "This usually means the virtual files plugin is not installed alongside the client."),
+                QMessageBox::Ok, receiver);
+            unavailableBox->setAttribute(Qt::WA_DeleteOnClose);
+            QObject::connect(unavailableBox, &QMessageBox::finished, receiver, [callback] { callback(false); });
+            unavailableBox->open();
+        }
+        return;
+    }
+
+    // Belt and braces: every enumerator above either assigns msgBox or returns,
+    // and -Wswitch makes a new one a compile error. This keeps a future edit
+    // from turning that into a crash again.
+    if (!msgBox) {
+        qCWarning(lcUtility) << "No dialog for VFS mode" << Vfs::modeToString(bestVfsMode) << "- not enabling";
+        callback(false);
+        return;
     }
 
     QObject::connect(msgBox, &QMessageBox::accepted, receiver, [callback, msgBox, acceptButton] {

@@ -120,7 +120,7 @@ void PropagateLocalRemove::start()
 
     QString removeError;
     auto moveToTrashIsFeasible = true;
-    if (propagator()->syncOptions()._vfs->mode() != OCC::Vfs::WindowsCfApi) {
+    if (!propagator()->syncOptions()._vfs->supportsMoveToTrash()) {
         moveToTrashIsFeasible = false;
     }
     const auto fileInfo = QFileInfo{filename};
