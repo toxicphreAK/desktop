@@ -14,6 +14,7 @@
 #include "syncfileitem.h"
 #include "hydrationjob.h"
 #include "openvfssocketserver.h"
+#include "pinstateconversion.h"
 #include "path.h"
 
 #include <openvfs/openvfs.h>
@@ -83,7 +84,17 @@ OpenVFS::PlaceHolderAttributes placeHolderAttributes(const std::filesystem::path
     if (!data) {
         qCWarning(lcOpenVFS) << u"No OpenVFS xattr found for" << path.native();
     }
-    return OpenVFS::PlaceHolderAttributes::fromData(path, data ? std::vector<uint8_t>{data->cbegin(), data->cend()} : std::vector<uint8_t>{});
+
+    try {
+        return OpenVFS::PlaceHolderAttributes::fromData(path, data ? std::vector<uint8_t>{data->cbegin(), data->cend()} : std::vector<uint8_t>{});
+    } catch (const std::exception &e) {
+        // fromData() parses msgpack and indexes the result with at(), both of
+        // which throw. A truncated or foreign value under our xattr name would
+        // otherwise escape into the event loop and terminate the client, so a
+        // damaged attribute has to read as "not a placeholder" instead.
+        qCWarning(lcOpenVFS) << u"Ignoring damaged OpenVFS attributes on" << path.native() << e.what();
+        return OpenVFS::PlaceHolderAttributes{path};
+    }
 }
 
 OpenVFS::PlaceHolderAttributes placeHolderAttributes(const QString &path)
@@ -108,39 +119,6 @@ OCC::Result<void, QString> setPlaceholderAttributes(const OpenVFS::PlaceHolderAt
     return {};
 }
 
-OpenVFS::Constants::PinStates convertPinState(OCC::PinState pState)
-{
-    switch (pState) {
-    case OCC::PinState::AlwaysLocal:
-        return OpenVFS::Constants::PinStates::AlwaysLocal;
-    case OCC::PinState::Inherited:
-        return OpenVFS::Constants::PinStates::Inherited;
-    case OCC::PinState::OnlineOnly:
-        return OpenVFS::Constants::PinStates::OnlineOnly;
-    case OCC::PinState::Excluded:
-        return OpenVFS::Constants::PinStates::Excluded;
-    case OCC::PinState::Unspecified:
-        return OpenVFS::Constants::PinStates::Unspecified;
-    };
-    Q_UNREACHABLE();
-}
-
-OCC::PinState convertPinState(OpenVFS::Constants::PinStates pState)
-{
-    switch (pState) {
-    case OpenVFS::Constants::PinStates::AlwaysLocal:
-        return OCC::PinState::AlwaysLocal;
-    case OpenVFS::Constants::PinStates::Inherited:
-        return OCC::PinState::Inherited;
-    case OpenVFS::Constants::PinStates::OnlineOnly:
-        return OCC::PinState::OnlineOnly;
-    case OpenVFS::Constants::PinStates::Unspecified:
-        return OCC::PinState::Unspecified;
-    case OpenVFS::Constants::PinStates::Excluded:
-        return OCC::PinState::Excluded;
-    }
-    Q_UNREACHABLE();
-}
 
 #ifdef Q_OS_LINUX
 
@@ -220,7 +198,22 @@ void OpenVFS::startImpl(const VfsSetupParams &params)
     // Lets claim the sync root directory for us
     // set the owner to opencloud to claim it
     const auto owner = xattrOwnerString(params.account->id()).toStdString();
-    if (const auto info = ::OpenVFS::Registration::registerFilesystem(params.root(), owner); !info) {
+    const auto registration = [&]() -> Result<::OpenVFS::Registration, QString> {
+        try {
+            return ::OpenVFS::Registration::registerFilesystem(params.root(), owner);
+        } catch (const std::exception &e) {
+            // Same parsing path as placeHolderAttributes(): a damaged
+            // registration attribute on the sync root would otherwise take the
+            // client down as the folder starts.
+            return tr("The folder's files-on-demand registration is unreadable: %1").arg(QString::fromUtf8(e.what()));
+        }
+    }();
+    if (!registration) {
+        Q_EMIT error(registration.error());
+        return;
+    }
+
+    if (const auto &info = *registration; !info) {
         if (info.owner() != owner) {
             Q_EMIT error(tr("Unable to claim the sync root for files on demand, the folder is already claimed by %1").arg(info.owner()));
             return;
@@ -760,11 +753,11 @@ bool OpenVFS::statTypeVirtualFile(csync_file_stat_t *stat, void *statData)
     }
 
     if (attributes.state == ::OpenVFS::Constants::States::DeHydrated) {
-        stat->type = attributes.pinState == convertPinState(PinState::AlwaysLocal) ? ItemTypeVirtualFileDownload : ItemTypeVirtualFile;
+        stat->type = attributes.pinState == OpenVfsPinState::fromPinState(PinState::AlwaysLocal) ? ItemTypeVirtualFileDownload : ItemTypeVirtualFile;
         return true;
     }
 
-    if (attributes.pinState == convertPinState(PinState::OnlineOnly)) {
+    if (attributes.pinState == OpenVfsPinState::fromPinState(PinState::OnlineOnly)) {
         stat->type = ItemTypeVirtualFileDehydration;
         return true;
     }
@@ -781,7 +774,7 @@ bool OpenVFS::setPinState(const QString &folderPath, PinState state)
         // the file is not yet converted
         return false;
     }
-    attribs.pinState = convertPinState(state);
+    attribs.pinState = OpenVfsPinState::fromPinState(state);
     if (!setPlaceholderAttributes(attribs)) {
         return false;
     }
@@ -798,7 +791,7 @@ Optional<PinState> OpenVFS::pinState(const QString &folderPath)
         }
         // if the state is inherited and we still have a parent path, retreive that instead.
         if (attributes.pinState != ::OpenVFS::Constants::PinStates::Inherited || !relativePath.has_relative_path()) {
-            return convertPinState(attributes.pinState);
+            return OpenVfsPinState::toPinState(attributes.pinState);
         }
     }
 }
@@ -808,7 +801,7 @@ Vfs::AvailabilityResult OpenVFS::availability(const QString &folderPath, const A
     Q_UNUSED(recursiveCheck)
     const auto attribs = placeHolderAttributes((rootOf(params()) / folderPath).get());
     if (attribs) {
-        switch (convertPinState(attribs.pinState)) {
+        switch (OpenVfsPinState::toPinState(attribs.pinState)) {
         case OCC::PinState::AlwaysLocal:
             return VfsItemAvailability::AlwaysLocal;
         case OCC::PinState::OnlineOnly:
