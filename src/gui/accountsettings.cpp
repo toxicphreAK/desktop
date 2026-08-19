@@ -552,7 +552,9 @@ void AccountSettings::slotMarkSubfolderEncrypted(FolderStatusModel::SubFolderInf
         job->start();
     };
 
-    if (folder->virtualFilesEnabled() && folder->vfs().mode() == Vfs::WindowsCfApi) {
+    // The warning is about files that have no contents locally, which is any
+    // backend whose placeholders sit at the real path - not CfAPI alone.
+    if (folder->virtualFilesEnabled() && folder->vfs().keepsPlaceholderNameAndSize()) {
         showEnableE2eeWithVirtualFilesWarningDialog(encryptFolder);
         return;
     }

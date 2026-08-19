@@ -30,6 +30,12 @@ public:
     void unregisterFolder() override;
 
     bool socketApiPinStateActionsShown() const override;
+
+    // CfAPI is the backend every one of these was written for.
+    [[nodiscard]] bool keepsPlaceholderNameAndSize() const override { return true; }
+    [[nodiscard]] bool supportsVirtualDirectories() const override { return true; }
+    [[nodiscard]] bool supportsBulkPlaceholderCreation() const override { return true; }
+    [[nodiscard]] bool supportsMoveToTrash() const override { return true; }
     bool isHydrating() const override;
 
     OCC::Result<ConvertToPlaceholderResult, QString> updateMetadata(const SyncFileItem &syncItem, const QString &filePath, const QString &replacesFile) override;

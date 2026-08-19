@@ -103,6 +103,31 @@ private Q_SLOTS:
         QVERIFY(!Vfs::modeFromString(input));
     }
 
+    /** What each backend claims it can do.
+     *
+     * The sync engine branches on these, and the branches are ones where being
+     * wrong loses data or loops rather than merely misbehaving. Pinning them
+     * here means a later edit to a default has to be deliberate.
+     */
+    void testBackendCapabilities()
+    {
+        const auto suffix = createVfsFromPlugin(Vfs::WithSuffix);
+        QVERIFY2(suffix, "the suffix backend is always built");
+
+        // A suffix placeholder is a separate, differently named, tiny file.
+        QVERIFY(!suffix->keepsPlaceholderNameAndSize());
+        QVERIFY(!suffix->supportsVirtualDirectories());
+        QVERIFY(!suffix->supportsBulkPlaceholderCreation());
+        QVERIFY(!suffix->supportsMoveToTrash());
+
+        const auto off = createVfsFromPlugin(Vfs::Off);
+        QVERIFY(off);
+        QVERIFY(!off->keepsPlaceholderNameAndSize());
+        QVERIFY(!off->supportsVirtualDirectories());
+        QVERIFY(!off->supportsBulkPlaceholderCreation());
+        QVERIFY(!off->supportsMoveToTrash());
+    }
+
     /** The openVFS plugin must be loadable by the client, not merely built.
      *
      * isVfsPluginAvailable() is what the client itself calls: it checks the

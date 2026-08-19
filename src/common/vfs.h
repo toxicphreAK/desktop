@@ -203,6 +203,53 @@ public:
      */
     [[nodiscard]] virtual bool socketApiPinStateActionsShown() const = 0;
 
+
+    /* Capabilities.
+     *
+     * The sync engine has to behave differently depending on what a backend can
+     * do. It used to ask "is this the Windows CfAPI backend?" in eight places,
+     * which meant every other backend silently inherited the suffix backend's
+     * behaviour whether or not that was right for it.
+     *
+     * These say what is actually being asked. The defaults describe the least
+     * capable backend, so a new one behaves conservatively until it says
+     * otherwise.
+     */
+
+    /** Whether a dehydrated item keeps the real file's name and apparent size.
+     *
+     * True where the placeholder *is* the file at the user's path and stat()
+     * reports its real size - CfAPI, and openVFS via its FUSE layer. False for
+     * the suffix backend, where a dehydrated item is a small separate file
+     * under a different name, so neither its name nor its size can be compared
+     * against the server's.
+     */
+    [[nodiscard]] virtual bool keepsPlaceholderNameAndSize() const { return false; }
+
+    /** Whether the backend can present a directory whose contents are only
+     *  materialised when something looks inside it.
+     *
+     * A backend without this still syncs directories; it just creates them
+     * eagerly. Only claim it if the backend can actually serve a listing on
+     * demand - a FUSE passthrough over a real directory cannot.
+     */
+    [[nodiscard]] virtual bool supportsVirtualDirectories() const { return false; }
+
+    /** Whether createPlaceholders() is a genuine batch operation.
+     *
+     * Downloads are routed through a bulk job when this is true. A backend
+     * whose implementation just loops should leave this false: the bulk path
+     * buys nothing and is a second code path to get right.
+     */
+    [[nodiscard]] virtual bool supportsBulkPlaceholderCreation() const { return false; }
+
+    /** Whether a locally deleted item can safely be moved to the trash.
+     *
+     * A dehydrated placeholder moved to the trash is a file with no contents
+     * and no backend behind it any more, which looks restorable and is not.
+     */
+    [[nodiscard]] virtual bool supportsMoveToTrash() const { return false; }
+
     /** Return true when download of a file's data is currently ongoing.
      *
      * See also the beginHydrating() and doneHydrating() signals.

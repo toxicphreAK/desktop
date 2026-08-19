@@ -37,6 +37,19 @@ public:
 
     [[nodiscard]] bool socketApiPinStateActionsShown() const override;
 
+    /** A dehydrated file keeps its name, and openVFS reports the real size from
+     *  the stored attributes, so stat() through the mount matches the server.
+     */
+    [[nodiscard]] bool keepsPlaceholderNameAndSize() const override { return true; }
+
+    // The others stay at their conservative defaults:
+    //  - virtual directories: openVFS is a passthrough over a real directory
+    //    and cannot serve a listing on demand.
+    //  - bulk placeholder creation: createPlaceholders() here is a loop, so the
+    //    bulk download path would buy nothing.
+    //  - move to trash: a dehydrated file in the trash is an empty file with no
+    //    backend behind it, which looks restorable and is not.
+
     Result<ConvertToPlaceholderResult, QString> updateMetadata(const SyncFileItem &syncItem, const QString &filePath, const QString &replacesFile) override;
     // [[nodiscard]] bool isPlaceHolderInSync(const QString &filePath) const override { Q_UNUSED(filePath) return true; }
 
