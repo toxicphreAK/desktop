@@ -1244,11 +1244,12 @@ void PropagateDownloadFile::downloadFinished()
 
     const auto vfs = propagator()->syncOptions()._vfs;
 
-    // In the case of an hydration, this size is likely to change for placeholders
-    // (except with the cfapi backend)
+    // Hydrating changes the placeholder's size on disk, so the unchanged-check
+    // below would misfire - unless the backend already reports the real size
+    // for a dehydrated item, in which case there is nothing to change.
     const auto isVirtualDownload = _item->_type == ItemTypeVirtualFileDownload;
-    const auto isCfApiVfs = vfs && vfs->mode() == Vfs::WindowsCfApi;
-    if (previousFileExists && (isCfApiVfs || !isVirtualDownload)) {
+    const auto placeholderSizeIsReal = vfs && vfs->keepsPlaceholderNameAndSize();
+    if (previousFileExists && (placeholderSizeIsReal || !isVirtualDownload)) {
         // Check whether the existing file has changed since the discovery
         // phase by comparing size and mtime to the previous values. This
         // is necessary to avoid overwriting user changes that happened between

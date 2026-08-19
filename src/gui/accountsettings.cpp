@@ -552,7 +552,9 @@ void AccountSettings::slotMarkSubfolderEncrypted(FolderStatusModel::SubFolderInf
         job->start();
     };
 
-    if (folder->virtualFilesEnabled() && folder->vfs().mode() == Vfs::WindowsCfApi) {
+    // The warning is about files that have no contents locally, which is any
+    // backend whose placeholders sit at the real path - not CfAPI alone.
+    if (folder->virtualFilesEnabled() && folder->vfs().keepsPlaceholderNameAndSize()) {
         showEnableE2eeWithVirtualFilesWarningDialog(encryptFolder);
         return;
     }
@@ -804,13 +806,15 @@ void AccountSettings::slotCustomContextMenuRequested(const QPoint &pos)
         !folder->virtualFilesEnabled() &&
         mode != Vfs::Off &&
         Vfs::checkAvailability(folder->path(), mode)) {
-        if (mode == Vfs::WindowsCfApi || ConfigFile().showExperimentalOptions()) {
-            ac = menu->addAction(tr("Enable virtual file support %1 …").arg(mode == Vfs::WindowsCfApi ? QString() : tr("(experimental)")));
-            // TODO: remove when UX decision is made
-            ac->setEnabled(!Utility::isPathWindowsDrivePartitionRoot(folder->path()));
-            //
-            connect(ac, &QAction::triggered, this, &AccountSettings::slotEnableVfsCurrentFolder);
-        }
+        // The former `mode == Vfs::WindowsCfApi || showExperimentalOptions()` guard
+        // here was dead: Theme::showVirtualFilesOption(), already required above,
+        // is that same expression.
+        ac = menu->addAction(tr("Enable virtual file support %1 …")
+                                 .arg(Utility::isVfsModeExperimental(mode) ? tr("(experimental)") : QString()));
+        // TODO: remove when UX decision is made
+        ac->setEnabled(!Utility::isPathWindowsDrivePartitionRoot(folder->path()));
+        //
+        connect(ac, &QAction::triggered, this, &AccountSettings::slotEnableVfsCurrentFolder);
     }
 
 

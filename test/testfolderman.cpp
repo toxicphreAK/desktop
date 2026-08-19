@@ -264,6 +264,58 @@ private slots:
         OCC::AccountManager::instance()->deleteAccount(accountState);
     }
 
+    /** An openVFS folder must be written with a settings version that older
+     *  clients refuse to load.
+     *
+     * Its local path is a FUSE mount point. A client that cannot parse
+     * "openvfs" falls back to Vfs::Off and syncs the folder in full, which
+     * means downloading the whole account into the directory the mount owns.
+     * The settings version is the only thing standing between that and the
+     * user's disk, so it is worth a test of its own.
+     */
+    void testSettingsVersionByVfsMode_data()
+    {
+        QTest::addColumn<Vfs::Mode>("mode");
+        QTest::addColumn<int>("expectedVersion");
+
+        QTest::newRow("off") << Vfs::Off << 2;
+        QTest::newRow("suffix") << Vfs::WithSuffix << 2;
+        QTest::newRow("wincfapi") << Vfs::WindowsCfApi << 3;
+        // Must exceed maxSettingsVersion() of every released client, which is 13.
+        // 3 would not do: a client that knows CfAPI accepts 3 and still has never
+        // heard of "openvfs".
+        QTest::newRow("openvfs") << Vfs::OpenVFS << 14;
+    }
+
+    void testSettingsVersionByVfsMode()
+    {
+        QFETCH(Vfs::Mode, mode);
+        QFETCH(int, expectedVersion);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QSettings settings(dir.path() + u"/folders.ini"_s, QSettings::IniFormat);
+
+        FolderDefinition definition;
+        definition.alias = u"testfolder"_s;
+        definition.localPath = dir.path();
+        definition.targetPath = u"/"_s;
+        definition.journalPath = u"._sync_test.db"_s;
+        definition.virtualFilesMode = mode;
+
+        settings.beginGroup(definition.alias);
+        FolderDefinition::save(settings, definition);
+
+        QCOMPARE(settings.value(u"version"_s).toInt(), expectedVersion);
+        QVERIFY2(expectedVersion <= FolderDefinition::maxSettingsVersion(),
+            "this client must be able to read back what it writes");
+
+        // ... and the mode has to survive the round trip, or the version is moot.
+        FolderDefinition loaded;
+        QVERIFY(FolderDefinition::load(settings, definition.alias, &loaded));
+        QCOMPARE(loaded.virtualFilesMode, mode);
+    }
+
     void testCheckPathValidityForNewFolder()
     {
         FolderMan::resetInstance();

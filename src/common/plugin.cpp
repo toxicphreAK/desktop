@@ -12,6 +12,18 @@ namespace OCC {
 
 PluginFactory::~PluginFactory() = default;
 
+bool PluginFactory::checkAvailability() const
+{
+    return true;
+}
+
+Result<void, QString> PluginFactory::prepare(const QString &path, const QString &accountId) const
+{
+    Q_UNUSED(path)
+    Q_UNUSED(accountId)
+    return {};
+}
+
 QString pluginFileName(const QString &type, const QString &name)
 {
     return QStringLiteral("%1sync_%2_%3")
