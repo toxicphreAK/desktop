@@ -168,6 +168,19 @@ set(libsync_SRCS
     caseclashconflictsolver.cpp
 )
 
+if (NOT WIN32)
+    # The socket the openVFS FUSE process talks back on. It lives here rather
+    # than in the plugin so that the plugin and the tests can both link it, and
+    # so the protocol can be exercised without FUSE - the same reason
+    # HydrationJob is exported from libsync.
+    list(APPEND libsync_SRCS
+        vfs/openvfs/openvfsprotocol.h
+        vfs/openvfs/openvfsprotocol.cpp
+        vfs/openvfs/openvfssocketserver.h
+        vfs/openvfs/openvfssocketserver.cpp
+    )
+endif()
+
 if (WIN32)
     # to fix warnings from ntstatus.h
     add_definitions(-DUMDF_USING_NTSTATUS)

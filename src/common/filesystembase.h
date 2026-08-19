@@ -37,6 +37,59 @@ OCSYNC_EXPORT Q_DECLARE_LOGGING_CATEGORY(lcFileSystem)
 namespace FileSystem {
     OCSYNC_EXPORT Q_NAMESPACE;
 
+    /**
+     * @brief Convert a QString path into the form the standard library expects.
+     *
+     * On Windows this also applies longWinPath(), so the result is usable for
+     * paths beyond MAX_PATH.
+     */
+    OCSYNC_EXPORT std::filesystem::path toFilesystemPath(const QString &path);
+
+    /**
+     * @brief Convert a std::filesystem::path back into a QString path.
+     *
+     * Strips the Windows \\?\ long-path prefix again and normalises the
+     * decomposed form macOS hands out, so the result round-trips with
+     * toFilesystemPath().
+     */
+    OCSYNC_EXPORT QString fromFilesystemPath(const std::filesystem::path &path);
+
+    /**
+     * @brief How one path relates to another, as reported by comparePaths().
+     *
+     * The values are mutually exclusive. They are flags so that callers can ask
+     * the question they usually mean - "is it at or below" - in one test:
+     * @code
+     * comparePaths(path, root).testAnyFlags({PathRelation::IsEqual, PathRelation::IsChild})
+     * @endcode
+     */
+    enum class PathRelation {
+        /// Neither path contains the other.
+        Unrelated = 0x0,
+        /// Both paths denote the same location.
+        IsEqual = 0x1,
+        /// The first path lies strictly inside the second.
+        IsChild = 0x2,
+        /// The first path strictly contains the second.
+        IsParent = 0x4,
+    };
+    Q_ENUM_NS(PathRelation)
+    Q_DECLARE_FLAGS(PathRelations, PathRelation)
+
+    /**
+     * @brief Compare two local paths and report how they relate.
+     *
+     * The comparison is lexical on the cleaned paths - neither path has to
+     * exist, and no symlinks are resolved. Pass canonical paths if that matters
+     * to the caller.
+     *
+     * Case sensitivity follows Utility::fsCasePreserving(), so this answers
+     * "would the platform consider these the same path".
+     *
+     * Only whole path components match: /foo/bar2 is not a child of /foo/bar.
+     */
+    [[nodiscard]] OCSYNC_EXPORT PathRelations comparePaths(const QString &lhs, const QString &rhs);
+
     enum class FolderPermissions {
         ReadOnly,
         ReadWrite,
@@ -210,3 +263,5 @@ namespace FileSystem {
 
 /** @} */
 }
+
+Q_DECLARE_OPERATORS_FOR_FLAGS(OCC::FileSystem::PathRelations)

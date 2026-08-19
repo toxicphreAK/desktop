@@ -1496,10 +1496,24 @@ void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListe
             auto fileData = FileData::get(file);
             auto availability = syncFolder->vfs().availability(fileData.folderRelativePath, Vfs::AvailabilityRecursivity::NotRecursiveAvailability);
             if (!availability) {
-                if (availability.error() == Vfs::AvailabilityError::DbError)
+                // Read the error once, up front: Result::error() asserts that the
+                // Result *is* an error, so testing it again after assigning a
+                // value to it - as this did - trips that assert.
+                const auto error = availability.error();
+
+                if (error == Vfs::AvailabilityError::DbError) {
                     availability = VfsItemAvailability::Mixed;
-                if (availability.error() == Vfs::AvailabilityError::NoSuchItem)
+                } else if (error == Vfs::AvailabilityError::NoSuchItem && QFileInfo(fileData.localPath).isDir()) {
+                    // No journal entries at or below this path, and it is a
+                    // directory: it is simply empty. That is exactly when pinning
+                    // is most useful, because the pin decides what happens to
+                    // whatever lands in it later - so offer the actions rather
+                    // than emitting no menu at all.
+                    availability = VfsItemAvailability::AllHydrated;
+                } else {
+                    // Not part of this sync folder; suppressing the actions is right.
                     continue;
+                }
             }
             if (!combined) {
                 combined = *availability;

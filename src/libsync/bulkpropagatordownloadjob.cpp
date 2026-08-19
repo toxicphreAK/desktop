@@ -82,7 +82,10 @@ void BulkPropagatorDownloadJob::start()
     }
 
     const auto &vfs = propagator()->syncOptions()._vfs;
-    Q_ASSERT(vfs && vfs->mode() == Vfs::WindowsCfApi);
+    // Reached only when OwncloudPropagator routed the item here, which it does
+    // on exactly this capability. Asserting the capability rather than the
+    // backend means a new backend that opts in is not an abort waiting to happen.
+    Q_ASSERT(vfs && vfs->supportsBulkPlaceholderCreation());
 
     const auto r = vfs->createPlaceholders(_filesToDownload);
 
